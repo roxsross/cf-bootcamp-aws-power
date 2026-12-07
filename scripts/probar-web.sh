@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-# ROXS RUNNER · prueba la EC2: nginx (puerto 80) y contenedor (puerto 8080)
-# Uso: ./scripts/probar-web.sh <IP>
-#      ./scripts/probar-web.sh localhost   (para probar el contenedor en tu compu)
+# ROXS RUNNER · prueba la EC2: clásico con nginx (puerto 80) o contenedor (puerto 8080)
+# Uso: ./scripts/probar-web.sh <IP> clasico      (EC2 con ec2/user-data-clasico.sh)
+#      ./scripts/probar-web.sh <IP> contenedor   (EC2 con ec2/user-data-contenedor.sh)
+#      ./scripts/probar-web.sh localhost contenedor   (el contenedor en tu compu)
+#      ./scripts/probar-web.sh <IP>              (prueba los dos puertos)
 set -u
 
 HOST="${1:-}"
+MODO="${2:-ambos}"
 if [ -z "$HOST" ]; then
-  echo "Uso: $0 <IP-publica-de-la-EC2>"
+  echo "Uso: $0 <IP-publica-de-la-EC2> [clasico|contenedor]"
   exit 1
 fi
+case "$MODO" in
+  clasico|contenedor|ambos) ;;
+  *) echo "Modo desconocido: $MODO (usa clasico o contenedor)"; exit 1 ;;
+esac
 
 fallos=0
 
@@ -32,7 +39,11 @@ probar() {
   fi
 }
 
-probar "EC2 · nginx" "http://$HOST" "● EC2 · NGINX"
-probar "Contenedor Docker" "http://$HOST:8080" "● CONTENEDOR DOCKER"
+if [ "$MODO" != contenedor ]; then
+  probar "Clásico · nginx" "http://$HOST" "● EC2 · NGINX"
+fi
+if [ "$MODO" != clasico ]; then
+  probar "Contenedor Docker" "http://$HOST:8080" "● CONTENEDOR DOCKER"
+fi
 
 exit "$fallos"
