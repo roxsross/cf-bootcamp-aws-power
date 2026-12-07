@@ -63,16 +63,76 @@ Archivos nuevos o cambiados respecto de la Clase 4:
 
 ## Parte B · Inicio de sesión con Cognito (15 min)
 
-1. **Cognito › Crear grupo de usuarios** (*Set up resources for your application*).
-2. **Tipo de aplicación:** Aplicación de una sola página (SPA). Nombre: `roxs-runner`.
-3. **Opciones de inicio de sesión:** correo electrónico. **Autorregistro:** activado.
-4. **Atributos obligatorios para registrarse:** `name` (así el ranking muestra tu nombre y no tu correo).
-5. **URL de retorno:** `https://d123abc.cloudfront.net/` (tu dominio de CloudFront, **con la barra final**).
-6. Crear. Anota tres datos:
-   - **Dominio** de Cognito: *Personalización de marca › Dominio* (algo como `https://us-east-1abcd.auth.us-east-1.amazoncognito.com`).
-   - **ID de cliente:** *Clientes de aplicación › tu cliente*.
-   - **ID del grupo de usuarios:** `us-east-1_AbCdEf123`.
-7. En el cliente de aplicación › **Páginas de inicio de sesión** › Editar: revisa que la URL de retorno sea la tuya, agrega la misma como **URL de cierre de sesión** y que los ámbitos sean `openid`, `email` y `profile`.
+> Necesitas tener lista la Parte A: Cognito te pide la dirección de tu juego en CloudFront.
+> En los ejemplos usamos `https://d123abc.cloudfront.net`: cámbiala por la tuya.
+
+### B1. Crear el grupo de usuarios
+
+1. Abre **Amazon Cognito** en la consola y toca **Crear grupo de usuarios** (o *Comenzar gratis en menos de cinco minutos*).
+2. **Tipo de aplicación:** **Aplicación de una sola página (SPA)**. Así el cliente queda **sin secreto**, que es lo que necesita un juego que corre en el navegador.
+3. **Nombre de la aplicación:** `roxs-runner`.
+4. **Opciones de inicio de sesión:** **Correo electrónico**.
+5. **Autorregistro:** activado (cada persona se registra sola).
+6. **Atributos obligatorios para registrarse:** `email` y **`name`** (así el ranking muestra “Ana” y no el correo).
+   > Estas opciones **no se pueden cambiar después**. Si te olvidas de `name`, funciona igual: el ranking muestra la parte del correo antes de la @.
+7. **URL de devolución:** `https://d123abc.cloudfront.net/` (con barra final).
+8. Toca **Crear la aplicación**.
+9. En la página *Configure los recursos para su aplicación* aparece una **Guía de configuración rápida** con `npm install oidc-client-ts` y botones de ejemplo. **No la sigas:** el juego ya trae todo eso hecho en `juego/auth.js`. Cierra esa página.
+
+### B2. Anotar tus tres datos
+
+| Dato | Dónde lo encuentras | Ejemplo |
+| --- | --- | --- |
+| **Dominio** de Cognito | Grupo de usuarios › **Dominio**, o en el link *Ver página de inicio de sesión* (lo que va antes de `/login`) | `https://us-west-2abcd123.auth.us-west-2.amazoncognito.com` |
+| **ID de cliente** | **Clientes de aplicación** › `roxs-runner` | `6u17u3ao82k1uhhf18febeomgc` |
+| **ID del grupo de usuarios** | Arriba, en la vista general del grupo | `us-west-2_AbCdEf123` |
+
+Fíjate también en la **región** (en el ejemplo, `us-west-2`): la vas a necesitar para el autorizador de la Parte C.
+
+### B3. Ajustar el cliente de aplicación (¡no te lo saltes!)
+
+El asistente crea el cliente con valores por defecto que **no alcanzan para el juego**: la URL queda sin barra final, no hay URL de cierre de sesión y puede faltar el ámbito `profile`.
+
+1. **Clientes de aplicación** › `roxs-runner` › pestaña **Páginas de inicio de sesión**.
+2. En *Configuración de páginas de inicio de sesión administradas*, toca **Editar**.
+3. **URL de devolución de llamada permitidas:** deja la que está y toca **Agregar otra URL** para sumar la misma **con barra final**:
+   - `https://d123abc.cloudfront.net`
+   - `https://d123abc.cloudfront.net/`
+4. **URL de cierre de sesión permitidas:** `https://d123abc.cloudfront.net/`
+5. **Tipos de concesión de OAuth:** **Concesión de código de autorización**.
+6. **Ámbitos de OpenID Connect:** `openid`, `email` y **`profile`** (`phone` puede quedar).
+7. Toca **Guardar cambios** al final de la página.
+
+Así tiene que quedar la pestaña:
+
+| Campo | Valor |
+| --- | --- |
+| URL de devolución de llamada permitidas | `https://d123abc.cloudfront.net` y `https://d123abc.cloudfront.net/` |
+| URL de cierre de sesión permitidas | `https://d123abc.cloudfront.net/` |
+| Tipos de concesión de OAuth | Concesión de código de autorización |
+| Ámbitos de OpenID Connect | email, openid, profile (y phone, opcional) |
+
+### B4. Probar el login y crear tu cuenta
+
+Arma este link con tus datos y ábrelo en el navegador. Es **exactamente** lo que pide el juego:
+
+```
+https://<tu-dominio-cognito>/login?client_id=<id-de-cliente>&response_type=code&scope=openid+email+profile&redirect_uri=https://d123abc.cloudfront.net/
+```
+
+1. Toca **Registrarse** (*Sign up*): correo, nombre y contraseña.
+2. Cognito te manda un **código de verificación** por correo: ingrésalo.
+3. Te devuelve a tu CloudFront con `?code=…` en la barra de direcciones. **Cognito está listo.**
+
+Esa cuenta queda en tu grupo de usuarios: es la misma que usarás en el juego.
+
+| Si ves… | Significa | Arreglo |
+| --- | --- | --- |
+| **Invalid request** | El link pide algo que el cliente no tiene: casi siempre la URL **con barra** o el ámbito **profile** | Repite el paso B3 y guarda |
+| `redirect_mismatch` | La URL de devolución no coincide letra por letra | Revisa la barra final |
+| `invalid_scope` | Falta `profile` en los ámbitos | Paso B3, punto 6 |
+
+> Truco para encontrar el problema: prueba el mismo link sin `+profile`. Si así abre, falta el ámbito **profile**; si tampoco abre, falta la URL **con barra**.
 
 > El grupo de usuarios nuevo usa el plan **Essentials**: las primeras 10.000 personas activas al mes no tienen costo.
 
@@ -82,7 +142,7 @@ Archivos nuevos o cambiados respecto de la Clase 4:
 
 ### C1. Código nuevo de la Lambda
 
-Lambda › `roxs-runner-ranking` › Código › reemplaza `index.mjs` por `lambda/index.mjs` › **Deploy**.
+Lambda › `roxs-runner-ranking` › Código › en `index.mjs`, **selecciona todo y bórralo** (Ctrl+A), pega `lambda/index.mjs` una sola vez › **Deploy**. Si lo pegas debajo del código anterior, la función falla con `Identifier 'handler' has already been declared`.
 
 *¿No tienes la API de la Clase 4?* Lambda › Crear función › Node.js 22 › `roxs-runner-ranking` › pega el código › Deploy. Luego API Gateway › Crear API › API HTTP › integración con la función › rutas `GET /ranking` y `POST /ranking` › etapa `$default` con despliegue automático.
 
@@ -90,7 +150,7 @@ Lambda › `roxs-runner-ranking` › Código › reemplaza `index.mjs` por `lamb
 
 1. API Gateway › tu API › **Autorización** › pestaña *Administrar autorizadores* › **Crear** › tipo **JWT**.
 2. Nombre: `cognito`. Fuente de identidad: `$request.header.Authorization`.
-3. **Emisor:** `https://cognito-idp.<region>.amazonaws.com/<ID del grupo de usuarios>`.
+3. **Emisor:** `https://cognito-idp.<region>.amazonaws.com/<ID del grupo de usuarios>` (la región es la de Cognito, por ejemplo `https://cognito-idp.us-west-2.amazonaws.com/us-west-2_AbCdEf123`).
 4. **Audiencia:** tu ID de cliente.
 5. Pestaña *Adjuntar autorizadores a rutas*: elige **solo `POST /ranking`** › adjuntar `cognito`. `GET /ranking` queda pública.
 
@@ -172,12 +232,13 @@ Checklist antes de decir “dale”: bucket **privado**, OAC (no un bucket públ
 | Síntoma | Causa | Solución |
 | --- | --- | --- |
 | `AccessDenied` al abrir CloudFront | Falta la política del bucket para OAC, o no pusiste `index.html` como objeto raíz | Copia la política que propone CloudFront en el bucket; revisa el objeto raíz |
+| `GET /ranking` da 500 y en los logs: `Identifier 'handler' has already been declared` | Pegaste el código nuevo debajo del anterior: hay dos `handler` | En la pestaña Código: Ctrl+A, borra todo, pega `lambda/index.mjs` una sola vez y **Deploy** |
 | Cambiaste `config.js` y no cambia nada | La caché del kiosco | Invalidación de `/config.js` (o `/*`) |
-| Cognito dice `redirect_mismatch` | La URL de retorno no coincide letra por letra | Usa exactamente `https://<dominio>.cloudfront.net/`, con la barra final |
+| Cognito dice `redirect_mismatch` o **Invalid request** | La URL de retorno no coincide letra por letra, o falta el ámbito `profile` | Paso B3: agrega `https://<dominio>.cloudfront.net/` (con barra) y el ámbito `profile` |
 | El botón de login no aparece | `config.js` sin dominio o sin ID de cliente | Completa los dos y vuelve a subirlo |
 | “No se pudo cargar el ranking” | CORS sin tu dominio o URL de API mal escrita | Revisa CORS (origen, métodos, encabezados) |
 | “Inicia sesión para subir tu puntaje” estando logueada | Audiencia o emisor del autorizador mal copiados, o el token venció (1 hora) | Revisa emisor y audiencia; cierra sesión y vuelve a entrar |
-| En el ranking aparece tu correo en lugar de tu nombre | El grupo de usuarios no pide `name` | Es solo estético; el código usa el correo como respaldo |
+| En el ranking aparece la parte de tu correo antes de la @ | Tu cuenta no tiene el atributo `name` | Cognito › tu grupo › **Usuarios** › tu usuario › **Atributos de usuario** › Editar `name`. Cierra sesión, vuelve a entrar y supera tu récord |
 
 ## Costos
 
