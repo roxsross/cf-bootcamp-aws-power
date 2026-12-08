@@ -1,4 +1,4 @@
-// ROXS RUNNER · configuración de la Clase 6
+// ROXS RUNNER · configuración
 // Completa estos tres datos al final del laboratorio.
 
 // 1. URL de la API del ranking (API Gateway). Ejemplo:
@@ -14,5 +14,5 @@ window.COGNITO = {
   clienteId: "",
 };
 
-// Si dejas COGNITO vacío, el juego funciona como en la Clase 4:
+// Si dejas COGNITO vacío, el juego funciona sin inicio de sesión:
 // pide un nombre y sube el puntaje sin iniciar sesión.

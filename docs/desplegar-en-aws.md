@@ -1,10 +1,13 @@
-# ROXS RUNNER · Clase 6: frontend, autenticación y redes
+# ROXS RUNNER en AWS real: frontend, autenticación y redes
+
+> Esta es la guía para armar el proyecto **en tu cuenta de AWS** desde la consola.
+> Para hacerlo en tu computadora, sin cuenta y sin costo, usa [AWS Emulator](../README.md).
  
-En la Clase 4, ROXS RUNNER corrió en una EC2 (`http://<IP>`) y su ranking en Lambda. Cualquiera podía subir un puntaje con cualquier nombre.
+En su versión anterior, ROXS RUNNER corría en una EC2 (`http://<IP>`) y su ranking en Lambda. Cualquiera podía subir un puntaje con cualquier nombre.
  
-Hoy lo llevamos a producción de verdad:
+Esta guía lo lleva a producción de verdad:
  
-| Antes (Clase 4) | Hoy (Clase 6) |
+| Versión anterior (EC2) | Esta versión |
 | --- | --- |
 | EC2 encendida 24/7 | **S3 + CloudFront**: archivos en un bucket privado, servidos desde el kiosco más cercano |
 | `http://` (postal abierta) | `https://` con certificado incluido (sobre cerrado) |
@@ -21,7 +24,7 @@ lambda/       index.mjs: la API del ranking que lee el nombre desde el token
 scripts/      probar-web.sh y probar-api.sh
 ```
  
-Archivos nuevos o cambiados respecto de la Clase 4:
+Archivos nuevos o cambiados respecto de la versión anterior:
  
 - `juego/auth.js`: inicio de sesión con Cognito (flujo con código + PKCE). No guarda secretos.
 - `juego/ranking.js`: si no iniciaste sesión, el botón te lleva al login y, al volver, sube el puntaje pendiente.
@@ -32,7 +35,7 @@ Archivos nuevos o cambiados respecto de la Clase 4:
  
 - Región: usa la misma en todo (por ejemplo `us-east-1`).
 - Etiqueta todo con `proyecto=roxs-runner`.
-- Si quieres reutilizar tu API de la Clase 4, perfecto. Si no la tienes, la creas en la Parte C.
+- Si ya tienes la API del ranking de la versión anterior, puedes reutilizarla. Si no la tienes, la creas en la Parte C.
  
 ---
  
@@ -144,7 +147,7 @@ Esa cuenta queda en tu grupo de usuarios: es la misma que usarás en el juego.
  
 Lambda › `roxs-runner-ranking` › Código › en `index.mjs`, **selecciona todo y bórralo** (Ctrl+A), pega `lambda/index.mjs` una sola vez › **Deploy**. Si lo pegas debajo del código anterior, la función falla con `Identifier 'handler' has already been declared`.
  
-*¿No tienes la API de la Clase 4?* Lambda › Crear función › Node.js 22 › `roxs-runner-ranking` › pega el código › Deploy. Luego API Gateway › Crear API › API HTTP › integración con la función › rutas `GET /ranking` y `POST /ranking` › etapa `$default` con despliegue automático.
+*¿No tienes la API de la versión anterior?* Lambda › Crear función › Node.js 22 › `roxs-runner-ranking` › pega el código › Deploy. Luego API Gateway › Crear API › API HTTP › integración con la función › rutas `GET /ranking` y `POST /ranking` › etapa `$default` con despliegue automático.
  
 ### C2. Autorizador JWT
  
@@ -172,9 +175,9 @@ Lambda › `roxs-runner-ranking` › Código › en `index.mjs`, **selecciona to
  
 3. Toca **Guardar**.
  
-**Qué cambia respecto de la Clase 4:**
+**Qué cambia respecto de la versión anterior:**
  
-| | Clase 4 | Clase 6 |
+| | Versión anterior | Esta versión |
 | --- | --- | --- |
 | Origen | `*` (cualquiera) | `https://d123abc.cloudfront.net` |
 | Encabezados | `content-type` | `content-type`, **`authorization`** |
@@ -286,7 +289,7 @@ Checklist antes de decir “dale”: bucket **privado**, OAC (no un bucket públ
 | Cognito Essentials | 10.000 usuarios activos al mes sin costo |
 | API Gateway + Lambda | Lambda dentro del millón gratis; API HTTP ≈ $1 por millón de solicitudes |
  
-**No hay nada que cobre por hora.** Puedes dejarlo funcionando para la Clase 8. Si quieres borrar todo: distribución de CloudFront (primero *Deshabilitar*), bucket (vaciar y eliminar), grupo de usuarios, autorizador.
+**No hay nada que cobre por hora.** Puedes dejarlo funcionando. Si quieres borrar todo: distribución de CloudFront (primero *Deshabilitar*), bucket (vaciar y eliminar), grupo de usuarios, autorizador.
  
 ## Probarlo en tu computadora
  

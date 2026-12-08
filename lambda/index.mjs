@@ -1,4 +1,4 @@
-// ROXS RUNNER · API del ranking en AWS Lambda (Node.js 22) · Clase 6
+// ROXS RUNNER · API del ranking en AWS Lambda (Node.js 22)
 // Para una API HTTP de API Gateway (formato de payload 2.0).
 // Novedad: POST /ranking está protegida con un autorizador JWT de Cognito.
 // El nombre ya no lo escribe el jugador: sale del token de inicio de sesión.

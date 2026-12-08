@@ -1,4 +1,4 @@
-// ROXS RUNNER · ranking global (Clase 6: con inicio de sesión)
+// ROXS RUNNER · ranking global (con inicio de sesión)
 // Al perder: si iniciaste sesión, subes tu puntaje con tu nombre de Cognito.
 // Si no, te lleva al login y, al volver, sube el puntaje que dejaste pendiente.
 // Si window.RANKING_API está vacío, no hace nada y el juego sigue igual.
