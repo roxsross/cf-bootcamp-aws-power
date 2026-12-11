@@ -1,0 +1,8 @@
+# Íconos oficiales de AWS: solo para regenerar los diagramas (23 MB)
+logos-aws/
+
+# Lo genera "sam build" en cada compu
+.aws-sam/
+
+# Lo genera "sam deploy --guided" con TUS datos (correo, IDs de Cognito)
+samconfig.toml

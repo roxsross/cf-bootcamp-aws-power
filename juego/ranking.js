@@ -1,4 +1,4 @@
-// ROXS RUNNER · ranking global (Clase 6: con inicio de sesión)
+// ROXS RUNNER · ranking global (Clase 8: con inicio de sesión y ranking guardado en DynamoDB)
 // Al perder: si iniciaste sesión, subes tu puntaje con tu nombre de Cognito.
 // Si no, te lleva al login y, al volver, sube el puntaje que dejaste pendiente.
 // Si window.RANKING_API está vacío, no hace nada y el juego sigue igual.
@@ -90,7 +90,9 @@
     if (!u || !pendiente) return;
     try {
       const data = await subir(pendiente);
-      aviso(`🏆 ¡Hola, ${u.nombre}! Subimos tus ${pendiente} puntos: quedaste en el puesto ${data.posicion}.`);
+      aviso(data.record === false
+        ? `👋 ¡Hola, ${u.nombre}! Tu récord sigue siendo mejor: estás en el puesto ${data.posicion}.`
+        : `🏆 ¡Hola, ${u.nombre}! Subimos tus ${pendiente} puntos: quedaste en el puesto ${data.posicion}.`);
     } catch (err) { aviso(`No se pudo subir: ${err.message}`); }
   })();
 
@@ -137,7 +139,9 @@
       try {
         const data = await subir(score, nombre);
         if (input) { try { localStorage.setItem('roxsRunnerName', nombre); } catch {} lastName = nombre; }
-        msg.textContent = `¡Listo! Quedaste en el puesto ${data.posicion}.`;
+        msg.textContent = data.record === false
+          ? `Tu récord sigue siendo mejor: estás en el puesto ${data.posicion}.`
+          : `¡Listo! Quedaste en el puesto ${data.posicion}.`;
         renderList(box, await getTop(), nombre);
       } catch (err) {
         msg.textContent = `No se pudo subir: ${err.message}`;

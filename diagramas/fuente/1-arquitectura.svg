@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="1000" viewBox="0 0 1600 1000" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#232F3E"/></marker>
+    <marker id="fr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D13212"/></marker>
+    <style>
+      .t  { font-size: 32px; font-weight: 700; fill: #232F3E; }
+      .st { font-size: 17px; fill: #545B64; }
+      .n  { font-size: 16px; font-weight: 700; fill: #232F3E; text-anchor: middle; }
+      .d  { font-size: 13px; fill: #545B64; text-anchor: middle; }
+      .g  { font-size: 16px; font-weight: 700; }
+      .l  { font-size: 13px; font-weight: 700; fill: #232F3E; }
+      .lr { font-size: 13px; font-weight: 700; fill: #D13212; }
+      .a  { stroke: #232F3E; stroke-width: 2; fill: none; marker-end: url(#f); }
+      .ar { stroke: #D13212; stroke-width: 2; fill: none; marker-end: url(#fr); stroke-dasharray: 7 5; }
+      .new { font-size: 11px; font-weight: 700; fill: #fff; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#FFFFFF"/>
+  <text x="40" y="55" class="t">ROXS RUNNER · Clase 8: de prototipo a producción</text>
+  <text x="40" y="84" class="st">Lo de la Clase 6 queda igual. Hoy agregamos el bloque naranja con una sola receta: template.yaml (AWS SAM).</text>
+
+  <!-- AWS Cloud -->
+  <rect x="250" y="110" width="1120" height="865" fill="none" stroke="#232F3E" stroke-width="1.5"/>
+  <image href="icon:nube" x="250" y="110" width="40" height="40"/>
+  <text x="298" y="136" class="g" fill="#232F3E">AWS Cloud</text>
+
+  <!-- Clase 6 -->
+  <rect x="280" y="160" width="1060" height="190" rx="6" fill="#F2F3F3" stroke="#879196" stroke-width="1.5" stroke-dasharray="8 5"/>
+  <text x="298" y="185" class="g" fill="#545B64">Clase 6 · ya existe (solo subes un config.js nuevo e invalidas la caché)</text>
+
+  <image href="icon:cloudfront" x="392" y="200" width="56" height="56"/>
+  <text x="420" y="278" class="n">Amazon CloudFront</text>
+  <text x="420" y="298" class="d">HTTPS y caché</text>
+  <text x="420" y="315" class="d">d123abc.cloudfront.net</text>
+
+  <image href="icon:s3" x="672" y="200" width="56" height="56"/>
+  <text x="700" y="278" class="n">Amazon S3 (privado)</text>
+  <text x="700" y="298" class="d">Archivos de juego/</text>
+  <text x="700" y="315" class="d">config.js con la ApiUrl nueva</text>
+
+  <image href="icon:cognito" x="1092" y="200" width="56" height="56"/>
+  <text x="1120" y="278" class="n">Amazon Cognito</text>
+  <text x="1120" y="298" class="d">Grupo de usuarios y login</text>
+  <text x="1120" y="315" class="d">Entrega el token JWT (id_token)</text>
+
+  <path d="M452,228 H666" class="a"/>
+  <text x="530" y="220" class="l">OAC</text>
+
+  <!-- Stack de hoy -->
+  <rect x="280" y="390" width="1060" height="565" rx="6" fill="#FFF7EF" stroke="#ED7100" stroke-width="2"/>
+  <image href="icon:cloudformation" x="290" y="398" width="32" height="32"/>
+  <text x="330" y="420" class="g" fill="#ED7100">HOY · stack roxs-runner-backend (template.yaml → sam deploy → CloudFormation)</text>
+
+  <image href="icon:apigw" x="392" y="450" width="56" height="56"/>
+  <text x="420" y="528" class="n">API HTTP (API Gateway)</text>
+  <text x="420" y="548" class="d">GET /ranking: pública</text>
+  <text x="420" y="565" class="d">POST /ranking: autorizador JWT de Cognito</text>
+  <text x="420" y="582" class="d">CORS solo para tu dominio</text>
+
+  <image href="icon:lambda" x="692" y="450" width="56" height="56"/>
+  <text x="720" y="528" class="n">AWS Lambda</text>
+  <text x="720" y="548" class="d">roxs-runner-ranking-v2</text>
+  <text x="720" y="565" class="d">Node.js 22 · arm64 · 256 MB</text>
+  <text x="720" y="582" class="d">Guarda solo tu mejor puntaje</text>
+
+  <image href="icon:dynamodb" x="1062" y="450" width="56" height="56"/>
+  <rect x="1112" y="444" width="52" height="18" rx="9" fill="#ED7100"/>
+  <text x="1138" y="457" class="new">NUEVO</text>
+  <text x="1090" y="528" class="n">Amazon DynamoDB</text>
+  <text x="1090" y="548" class="d">Tabla roxs-runner-ranking, a demanda</text>
+  <text x="1090" y="565" class="d">Clave: id (el sub de Cognito)</text>
+  <text x="1090" y="582" class="d">nombre · puntaje · fecha</text>
+
+  <path d="M452,478 H686" class="a"/>
+  <text x="520" y="470" class="l">invoca</text>
+  <path d="M752,478 H1056" class="a"/>
+  <text x="820" y="470" class="l">lee y escribe</text>
+  <text x="820" y="496" class="d" style="text-anchor:start">permiso solo sobre esta tabla</text>
+
+  <image href="icon:logs" x="696" y="660" width="48" height="48"/>
+  <rect x="738" y="652" width="52" height="18" rx="9" fill="#ED7100"/>
+  <text x="764" y="665" class="new">NUEVO</text>
+  <text x="720" y="730" class="n">CloudWatch Logs</text>
+  <text x="720" y="750" class="d">Una línea JSON por evento</text>
+  <text x="720" y="767" class="d">Vencen a los 7 días</text>
+
+  <image href="icon:alarma" x="1066" y="660" width="48" height="48"/>
+  <rect x="1108" y="652" width="52" height="18" rx="9" fill="#ED7100"/>
+  <text x="1134" y="665" class="new">NUEVO</text>
+  <text x="1090" y="730" class="n">Alarma de CloudWatch</text>
+  <text x="1090" y="750" class="d">roxs-runner-errores</text>
+  <text x="1090" y="767" class="d">1 o más errores en 5 minutos</text>
+
+  <image href="icon:sns" x="1238" y="656" width="56" height="56"/>
+  <text x="1266" y="730" class="n">Amazon SNS</text>
+  <text x="1266" y="750" class="d">Tema de alertas</text>
+
+  <image href="icon:budgets" x="1062" y="820" width="56" height="56"/>
+  <rect x="1112" y="814" width="52" height="18" rx="9" fill="#ED7100"/>
+  <text x="1138" y="827" class="new">NUEVO</text>
+  <text x="1090" y="898" class="n">AWS Budgets</text>
+  <text x="1090" y="918" class="d">USD 5 al mes · aviso al 80 %</text>
+
+  <path d="M720,598 V652" class="a"/>
+  <text x="730" y="630" class="l">logs JSON</text>
+  <path d="M770,598 C840,640 1000,610 1062,660" class="ar"/>
+  <text x="880" y="650" class="lr">métrica Errors</text>
+  <path d="M1118,684 H1232" class="ar"/>
+  <text x="1150" y="704" class="lr">ALARM</text>
+
+  <!-- Fuera de la nube -->
+  <image href="icon:usuario" x="102" y="440" width="56" height="56"/>
+  <text x="130" y="518" class="n">Jugador</text>
+  <text x="130" y="538" class="d">Navegador con el juego</text>
+
+  <image href="icon:usuario" x="102" y="800" width="56" height="56"/>
+  <text x="130" y="878" class="n">Tú (o tu agente)</text>
+  <text x="130" y="898" class="d">template.yaml</text>
+  <text x="130" y="915" class="d">sam build · sam deploy</text>
+
+  <image href="icon:correo" x="1462" y="656" width="56" height="56"/>
+  <text x="1490" y="730" class="n">Tu correo</text>
+  <text x="1490" y="750" class="d">AlertEmail</text>
+
+  <path d="M115,438 V228 H386" class="a"/>
+  <text x="128" y="215" class="l">1 · abre el juego</text>
+  <path d="M145,438 V370 H1120 V322" class="a"/>
+  <text x="560" y="364" class="l">2 · inicia sesión y recibe el token JWT</text>
+  <path d="M162,478 H386" class="a"/>
+  <text x="172" y="470" class="l">3 · /ranking</text>
+  <text x="172" y="496" class="d" style="text-anchor:start">+ token JWT</text>
+  <path d="M162,828 H274" class="a"/>
+  <text x="175" y="820" class="l">crea</text>
+
+  <path d="M1298,684 H1456" class="ar"/>
+  <text x="1385" y="676" class="lr">correo</text>
+  <path d="M1122,848 H1490 V766" class="ar"/>
+  <text x="1200" y="840" class="lr">aviso del presupuesto</text>
+</svg>

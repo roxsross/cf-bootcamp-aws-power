@@ -1,294 +1,220 @@
-# ROXS RUNNER · Clase 6: frontend, autenticación y redes
- 
-En la Clase 4, ROXS RUNNER corrió en una EC2 (`http://<IP>`) y su ranking en Lambda. Cualquiera podía subir un puntaje con cualquier nombre.
- 
-Hoy lo llevamos a producción de verdad:
- 
-| Antes (Clase 4) | Hoy (Clase 6) |
+# ROXS RUNNER · Clase 8: de prototipo a producción
+
+Después de las clases 4 y 6, ROXS RUNNER se juega con HTTPS desde CloudFront y solo sube puntajes quien inicia sesión. Pero todavía no está listo para producción:
+
+| Problema | Hoy lo resolvemos con |
 | --- | --- |
-| EC2 encendida 24/7 | **S3 + CloudFront**: archivos en un bucket privado, servidos desde el kiosco más cercano |
-| `http://` (postal abierta) | `https://` con certificado incluido (sobre cerrado) |
-| Nombre inventado | **Cognito**: solo quien inicia sesión sube puntaje, con su nombre real |
-| API abierta | **Autorizador JWT** en API Gateway: `POST /ranking` pide token |
- 
-El ranking sigue en memoria (se borra cuando Lambda recicla el entorno). Ahora guarda **un puntaje por persona: el mejor**.
- 
+| El ranking vive en memoria y se borra (el plot twist de la Clase 4) | **DynamoDB**: una tabla que guarda el mejor puntaje de cada persona |
+| Si la API falla, te enteras cuando alguien se queja | **Logs en JSON + alarma de CloudWatch** que te manda un correo |
+| Todo se armó a mano, con clics: nadie más podría repetirlo | **Infraestructura como código con AWS SAM**: una receta (`template.yaml`) |
+| No sabes cuánto gastas hasta que llega la factura | **Presupuesto de AWS Budgets** con aviso al 80 % |
+
+![Arquitectura de la Clase 8](diagramas/1-arquitectura.png)
+
 ## Qué hay en el zip
- 
+
 ```
-juego/        el juego (HTML, CSS, JS e imagen) + config.js, auth.js y ranking.js
-lambda/       index.mjs: la API del ranking que lee el nombre desde el token
-scripts/      probar-web.sh y probar-api.sh
+example-sam/    primer acercamiento a SAM: una web en S3 + CloudFront (4 recursos)
+template.yaml   la receta: tabla + función + API con login + logs + alarma + presupuesto
+template-sandbox.yaml   para un sandbox: TODO ROXS RUNNER (Clase 6 + hoy) en una receta, con un rol que ya existe
+lambda/         index.mjs: la API del ranking, ahora con DynamoDB y logs JSON
+juego/          el juego de la Clase 6 (con login); ranking.js avisa si superaste tu récord
+scripts/        probar-api.sh, probar-memoria.sh, provocar-alarma.sh, probar-web.sh
+                credenciales-sandbox.sh, desplegar-sandbox.sh, borrar-sandbox.sh (solo sandbox)
+diagramas/      los 4 diagramas de la clase (PNG y SVG)
 ```
- 
-Archivos nuevos o cambiados respecto de la Clase 4:
- 
-- `juego/auth.js`: inicio de sesión con Cognito (flujo con código + PKCE). No guarda secretos.
-- `juego/ranking.js`: si no iniciaste sesión, el botón te lleva al login y, al volver, sube el puntaje pendiente.
-- `juego/config.js`: ahora tiene tres datos: la URL de la API, el dominio de Cognito y el ID de cliente.
-- `lambda/index.mjs`: el nombre sale del token; sin token responde 401.
- 
+
 ## Antes de empezar
- 
-- Región: usa la misma en todo (por ejemplo `us-east-1`).
-- Etiqueta todo con `proyecto=roxs-runner`.
-- Si quieres reutilizar tu API de la Clase 4, perfecto. Si no la tienes, la creas en la Parte C.
- 
+
+Necesitas de la Clase 6:
+
+- El **ID del grupo de usuarios** de Cognito (ej. `us-east-1_AbCdEf123`).
+- El **ID de cliente** de la app de Cognito.
+- Tu **dominio de CloudFront** (ej. `https://d123abc.cloudfront.net`, sin barra final).
+- Un **correo** para las alertas.
+
+Y en tu computadora: AWS CLI con sesión (`aws login`) y **AWS SAM CLI** (`sam --version`). Si no tienes SAM CLI, tu agente puede desplegar la receta por ti (plan A).
+
+> ¿No hiciste la Clase 6? Puedes crear un grupo de usuarios de Cognito ahora siguiendo el README de la Clase 6 (Parte B), o pedírselo a tu agente.
+
 ---
- 
-## Parte A · El juego en S3 + CloudFront (20 min)
- 
-### A1. Bucket privado
- 
-1. **S3 › Crear bucket**. Nombre único: `roxs-runner-<tu-nombre>-<4 números>`.
-2. Deja marcado **Bloquear todo el acceso público** (viene así). No lo cambies.
-3. Crear. Entra al bucket › **Cargar** › arrastra **el contenido** de `juego/` (los archivos, no la carpeta).
- 
-### A2. Distribución de CloudFront
- 
-1. **CloudFront › Crear distribución**.
-2. Si te ofrece un plan de tarifa plana, elige **pago por uso**: las cuentas en el plan gratuito no pueden usar los planes de tarifa plana, y el pago por uso tiene 1 TB al mes siempre gratis.
-3. **Origen:** elige tu bucket de S3.
-4. **Acceso al origen:** *Origin access control* (recomendado). Deja que CloudFront **actualice la política del bucket** por ti.
-5. **Objeto raíz predeterminado:** `index.html`.
-6. **WAF:** no lo actives (tiene costo).
-7. Crear. Espera unos 5 minutos a que el estado diga *Implementada*.
-8. Copia el **nombre de dominio**: `https://d123abc.cloudfront.net`. Ábrelo: ya puedes jugar, con candado.
- 
+
+## Misión 1 · Desplegar la receta (20 min)
+
+![De la receta al stack con AWS SAM](diagramas/2-receta-sam.png)
+
+### Plan A: con tu agente
+
+```
+En la carpeta roxs-runner-clase8 hay un template de AWS SAM (template.yaml).
+Despliégalo en mi proyecto, región <tu región>, con el nombre de stack roxs-runner-backend.
+Parámetros:
+- CognitoUserPoolId: <mi user pool id>
+- CognitoClientId: <mi client id>
+- WebOrigin: https://<mi-dominio>.cloudfront.net
+- AlertEmail: <mi correo>
+Antes de desplegar, muéstrame el conjunto de cambios (change set): qué recursos crea
+y el costo estimado. Espera mi confirmación. Al final dame la salida ApiUrl.
+```
+
+Checklist antes de decir “dale”:
+
+- [ ] El template define **7 recursos**: tabla, API, función, grupo de logs, tema SNS, alarma, presupuesto. SAM agrega solo el rol de la función, la etapa `$default` de la API y los 2 permisos para que la API llame a la función: en el change set vas a ver **11**. Nada de EC2, NAT ni balanceadores.
+- [ ] La tabla es **a demanda** (`PAY_PER_REQUEST`), no con capacidad reservada.
+- [ ] El permiso de la función es **solo sobre su tabla** (`DynamoDBCrudPolicy`).
+- [ ] `POST /ranking` lleva el autorizador `cognito`; `GET /ranking` no.
+- [ ] CORS con tu dominio, no `*`.
+
+### Plan B: con SAM CLI
+
 ```bash
-./scripts/probar-web.sh https://d123abc.cloudfront.net
+cd roxs-runner-clase8
+sam validate --lint
+sam build
+sam deploy --guided
+#  Stack Name: roxs-runner-backend
+#  AWS Region: <tu región>
+#  Parameter CognitoUserPoolId / CognitoClientId / WebOrigin / AlertEmail
+#  Confirm changes before deploy: Y        ← para ver el change set
+#  Allow SAM CLI IAM role creation: Y
+#  VerRanking may not have authorization defined, Is this okay? Y  ← GET es pública a propósito
+#  Save arguments to configuration file: Y ← la próxima vez: sam deploy
 ```
- 
----
- 
-## Parte B · Inicio de sesión con Cognito (15 min)
- 
-> Necesitas tener lista la Parte A: Cognito te pide la dirección de tu juego en CloudFront.
-> En los ejemplos usamos `https://d123abc.cloudfront.net`: cámbiala por la tuya.
- 
-### B1. Crear el grupo de usuarios
- 
-1. Abre **Amazon Cognito** en la consola y toca **Crear grupo de usuarios** (o *Comenzar gratis en menos de cinco minutos*).
-2. **Tipo de aplicación:** **Aplicación de una sola página (SPA)**. Así el cliente queda **sin secreto**, que es lo que necesita un juego que corre en el navegador.
-3. **Nombre de la aplicación:** `roxs-runner`.
-4. **Opciones de inicio de sesión:** **Correo electrónico**.
-5. **Autorregistro:** activado (cada persona se registra sola).
-6. **Atributos obligatorios para registrarse:** `email` y **`name`** (así el ranking muestra “Ana” y no el correo).
-   > Estas opciones **no se pueden cambiar después**. Si te olvidas de `name`, funciona igual: el ranking muestra la parte del correo antes de la @.
-7. **URL de devolución:** `https://d123abc.cloudfront.net/` (con barra final).
-8. Toca **Crear la aplicación**.
-9. En la página *Configure los recursos para su aplicación* aparece una **Guía de configuración rápida** con `npm install oidc-client-ts` y botones de ejemplo. **No la sigas:** el juego ya trae todo eso hecho en `juego/auth.js`. Cierra esa página.
- 
-### B2. Anotar tus tres datos
- 
-| Dato | Dónde lo encuentras | Ejemplo |
-| --- | --- | --- |
-| **Dominio** de Cognito | Grupo de usuarios › **Dominio**, o en el link *Ver página de inicio de sesión* (lo que va antes de `/login`) | `https://us-west-2abcd123.auth.us-west-2.amazoncognito.com` |
-| **ID de cliente** | **Clientes de aplicación** › `roxs-runner` | `6u17u3ao82k1uhhf18febeomgc` |
-| **ID del grupo de usuarios** | Arriba, en la vista general del grupo | `us-west-2_AbCdEf123` |
- 
-Fíjate también en la **región** (en el ejemplo, `us-west-2`): la vas a necesitar para el autorizador de la Parte C.
- 
-### B3. Ajustar el cliente de aplicación (¡no te lo saltes!)
- 
-El asistente crea el cliente con valores por defecto que **no alcanzan para el juego**: la URL queda sin barra final, no hay URL de cierre de sesión y puede faltar el ámbito `profile`.
- 
-1. **Clientes de aplicación** › `roxs-runner` › pestaña **Páginas de inicio de sesión**.
-2. En *Configuración de páginas de inicio de sesión administradas*, toca **Editar**.
-3. **URL de devolución de llamada permitidas:** deja la que está y toca **Agregar otra URL** para sumar la misma **con barra final**:
-   - `https://d123abc.cloudfront.net`
-   - `https://d123abc.cloudfront.net/`
-4. **URL de cierre de sesión permitidas:** `https://d123abc.cloudfront.net/`
-5. **Tipos de concesión de OAuth:** **Concesión de código de autorización**.
-6. **Ámbitos de OpenID Connect:** `openid`, `email` y **`profile`** (`phone` puede quedar).
-7. Toca **Guardar cambios** al final de la página.
- 
-Así tiene que quedar la pestaña:
- 
-| Campo | Valor |
-| --- | --- |
-| URL de devolución de llamada permitidas | `https://d123abc.cloudfront.net` y `https://d123abc.cloudfront.net/` |
-| URL de cierre de sesión permitidas | `https://d123abc.cloudfront.net/` |
-| Tipos de concesión de OAuth | Concesión de código de autorización |
-| Ámbitos de OpenID Connect | email, openid, profile (y phone, opcional) |
- 
-### B4. Probar el login y crear tu cuenta
- 
-Arma este link con tus datos y ábrelo en el navegador. Es **exactamente** lo que pide el juego:
- 
-```
-https://<tu-dominio-cognito>/login?client_id=<id-de-cliente>&response_type=code&scope=openid+email+profile&redirect_uri=https://d123abc.cloudfront.net/
-```
- 
-1. Toca **Registrarse** (*Sign up*): correo, nombre y contraseña.
-2. Cognito te manda un **código de verificación** por correo: ingrésalo.
-3. Te devuelve a tu CloudFront con `?code=…` en la barra de direcciones. **Cognito está listo.**
- 
-Esa cuenta queda en tu grupo de usuarios: es la misma que usarás en el juego.
- 
-| Si ves… | Significa | Arreglo |
-| --- | --- | --- |
-| **Invalid request** | El link pide algo que el cliente no tiene: casi siempre la URL **con barra** o el ámbito **profile** | Repite el paso B3 y guarda |
-| `redirect_mismatch` | La URL de devolución no coincide letra por letra | Revisa la barra final |
-| `invalid_scope` | Falta `profile` en los ámbitos | Paso B3, punto 6 |
- 
-> Truco para encontrar el problema: prueba el mismo link sin `+profile`. Si así abre, falta el ámbito **profile**; si tampoco abre, falta la URL **con barra**.
- 
-> El grupo de usuarios nuevo usa el plan **Essentials**: las primeras 10.000 personas activas al mes no tienen costo.
- 
----
- 
-## Parte C · Proteger la API (15 min)
- 
-### C1. Código nuevo de la Lambda
- 
-Lambda › `roxs-runner-ranking` › Código › en `index.mjs`, **selecciona todo y bórralo** (Ctrl+A), pega `lambda/index.mjs` una sola vez › **Deploy**. Si lo pegas debajo del código anterior, la función falla con `Identifier 'handler' has already been declared`.
- 
-*¿No tienes la API de la Clase 4?* Lambda › Crear función › Node.js 22 › `roxs-runner-ranking` › pega el código › Deploy. Luego API Gateway › Crear API › API HTTP › integración con la función › rutas `GET /ranking` y `POST /ranking` › etapa `$default` con despliegue automático.
- 
-### C2. Autorizador JWT
- 
-1. API Gateway › tu API › **Autorización** › pestaña *Administrar autorizadores* › **Crear** › tipo **JWT**.
-2. Nombre: `cognito`. Fuente de identidad: `$request.header.Authorization`.
-3. **Emisor:** `https://cognito-idp.<region>.amazonaws.com/<ID del grupo de usuarios>` (la región es la de Cognito, por ejemplo `https://cognito-idp.us-west-2.amazonaws.com/us-west-2_AbCdEf123`).
-4. **Audiencia:** tu ID de cliente.
-5. Pestaña *Adjuntar autorizadores a rutas*: elige **solo `POST /ranking`** › adjuntar `cognito`. `GET /ranking` queda pública.
- 
-### C3. CORS: dejar que tu juego hable con la API
- 
-**Por qué hace falta:** el juego vive en `https://d123abc.cloudfront.net` y la API en `https://abc123.execute-api…`. Son **dos orígenes distintos**, y el navegador bloquea los pedidos entre orígenes salvo que la API diga “a ese lo dejo pasar”. Eso es CORS. Lo aplica el **navegador**, no la API: por eso `curl` funciona sin CORS y el juego no.
- 
-1. API Gateway › tu API › menú izquierdo **CORS** › **Configurar**.
-2. Completa los campos así:
- 
-| Campo | Valor | Por qué |
-| --- | --- | --- |
-| **Access-Control-Allow-Origin** | `https://d123abc.cloudfront.net` | Solo tu juego. **Sin barra final** (un origen nunca lleva `/`) |
-| **Access-Control-Allow-Methods** | `GET`, `POST` | Ver el ranking y subir un puntaje |
-| **Access-Control-Allow-Headers** | `content-type`, `authorization` | `authorization` lleva el token de Cognito: **sin él, el navegador frena el POST** |
-| Access-Control-Expose-Headers | (vacío) | No hace falta |
-| Access-Control-Max-Age | (vacío o `300`) | Opcional: cuántos segundos el navegador recuerda la respuesta |
-| Access-Control-Allow-Credentials | **No** | El token va en un encabezado, no en cookies |
- 
-3. Toca **Guardar**.
- 
-**Qué cambia respecto de la Clase 4:**
- 
-| | Clase 4 | Clase 6 |
-| --- | --- | --- |
-| Origen | `*` (cualquiera) | `https://d123abc.cloudfront.net` |
-| Encabezados | `content-type` | `content-type`, **`authorization`** |
- 
-> En una API HTTP, **API Gateway responde CORS solo**: no hay que tocar la Lambda ni agregar una ruta `OPTIONS`.
- 
-**Comprobar CORS desde la terminal** (simula lo que hace el navegador antes del POST):
- 
+
+Al terminar, SAM muestra la salida **ApiUrl**. La próxima vez alcanza con `sam deploy`.
+
+### Si usas un sandbox: todo con un solo comando (us-west-2)
+
+Un sandbox de laboratorio llega vacío: no tiene el Cognito, el bucket ni el CloudFront de la Clase 6, y no te deja crear roles de IAM. Para eso está `template-sandbox.yaml`, que crea **todo ROXS RUNNER** en una sola receta:
+
+- Lo de la Clase 6: bucket privado, CloudFront con OAC, grupo de usuarios de Cognito, página de login y cliente de la app.
+- Lo de hoy: tabla, API con login, función, logs, tema SNS y alarma.
+- Sin presupuesto (AWS Budgets es de toda la cuenta) y sin roles: la función usa el rol del sandbox (parámetro `RolArn`).
+
 ```bash
-curl -s -i -X OPTIONS "$API/ranking" \
-  -H "Origin: https://d123abc.cloudfront.net" \
-  -H "Access-Control-Request-Method: POST" \
-  -H "Access-Control-Request-Headers: authorization,content-type" | grep -i "access-control"
-# Esperado:
-# access-control-allow-origin: https://d123abc.cloudfront.net
-# access-control-allow-methods: GET,POST
-# access-control-allow-headers: authorization,content-type
+source scripts/credenciales-sandbox.sh          # pega las claves del sandbox: quedan solo en esta terminal
+./scripts/desplegar-sandbox.sh tu@correo.com    # revisa, empaqueta, despliega y sube el juego
 ```
- 
-Si no aparecen esas líneas, revisa que el origen coincida **letra por letra** con tu dominio de CloudFront.
- 
-### C4. Probar la API
- 
+
+El script hace todo en orden:
+
+1. Comprueba con qué cuenta estás conectado.
+2. `sam validate --lint` y `sam build`, en tu compu.
+3. `sam deploy` sin preguntas: el único parámetro es tu correo. Te muestra el **change set**: revísalo y confirma con `y`.
+4. Lee las salidas del stack, arma `config.js` (tu carpeta `juego/` no se toca) y sube el juego al bucket.
+5. Invalida la caché de CloudFront y te da la URL del juego.
+
+Tarda entre 10 y 15 minutos, casi todo esperando a CloudFront. Al final abre la URL, toca **INICIAR SESIÓN › Registrarse** y juega.
+
+- La sesión del sandbox dura **1 hora**: despliega al principio.
+- El stack se llama `roxs-runner-sandbox`. Para desinstalar todo: `./scripts/borrar-sandbox.sh`. Te muestra qué va a borrar y pide que escribas `BORRAR`: el stack del juego, el intento viejo `sam-app` si quedó, el bucket donde SAM sube el código y, en tu compu, `.aws-sam/` y `samconfig.toml`. No se puede deshacer: se pierden el ranking y las cuentas de Cognito.
+- Si tu sandbox te da otro rol, cambia el valor por defecto de `RolArn` en `template-sandbox.yaml`. El rol tiene que dejar que Lambda lo use: en **Lambda › Crear función › Usar un rol existente** solo aparecen los que sirven.
+
+### Confirma el correo
+
+Te llega un correo de **AWS Notifications**: toca **Confirm subscription**. Sin eso, la alarma no te puede avisar.
+
+---
+
+## Misión 2 · Conectar el juego y comprobar que el ranking sobrevive (15 min)
+
+![Qué pasa cuando subes un puntaje](diagramas/3-subir-puntaje.png)
+
+> En el sandbox, `desplegar-sandbox.sh` ya hizo los pasos 1 y 2: empieza en el 3.
+
+1. En `juego/config.js` cambia **solo** `RANKING_API` por la nueva **ApiUrl** (el dominio y el ID de Cognito son los mismos de la Clase 6).
+2. Sube `config.js` al bucket de la Clase 6 e **invalida** `/config.js` en CloudFront.
+3. Abre tu juego, inicia sesión, juega y sube tu puntaje.
+4. Comprueba que se guarda de verdad:
+
 ```bash
-./scripts/probar-api.sh https://abc123.execute-api.us-east-1.amazonaws.com
-# GET  → 200 y la lista
-# POST sin token → 401 {"message":"Unauthorized"}
+API=https://abc123.execute-api.us-east-1.amazonaws.com   # tu ApiUrl
+export AWS_REGION=<tu región>       # los scripts usan la AWS CLI en esta región
+./scripts/probar-api.sh $API        # GET 200, POST sin token 401
+./scripts/probar-memoria.sh $API    # el ranking sigue igual después de reiniciar la función
 ```
- 
+
+5. En la consola: **DynamoDB › Tablas › roxs-runner-ranking › Explorar elementos**. Ahí está tu fila: `id`, `nombre`, `puntaje`, `fecha`.
+6. Juega otra vez con menos puntos: el juego dice *“Tu récord sigue siendo mejor”*. Se guarda solo el mejor.
+
 ---
- 
-## Parte D · Conectar todo (10 min)
- 
-1. Edita `juego/config.js` con tus tres datos:
- 
-```js
-window.RANKING_API = "https://abc123.execute-api.us-east-1.amazonaws.com";
-window.COGNITO = {
-  dominio: "https://us-east-1abcd.auth.us-east-1.amazoncognito.com",
-  clienteId: "1h2j3k4l5m6n7o8p9q0r",
-};
+
+## Misión 3 · Ver, alarmar y cuidar el bolsillo (15 min)
+
+![Provocar la alarma y entender el drift](diagramas/4-alarma.png)
+
+### Logs en JSON
+
+**CloudWatch › Grupos de registros › /aws/lambda/roxs-runner-ranking-v2**. Cada línea trae fecha, ID del pedido e `INFO` delante, y después el JSON que escribe la función:
+
+```json
+{"nivel":"INFO","evento":"nuevo_record","usuario":"7f3a…","nombre":"Ana","puntaje":512,"posicion":1,"ms":38}
 ```
- 
-2. Sube **solo** `config.js` al bucket (reemplaza el anterior).
-3. CloudFront › tu distribución › **Invalidaciones** › Crear › `/config.js`. Sin esto, el kiosco sigue entregando la versión vieja.
-4. Abre tu URL de CloudFront:
-   - Arriba aparece **🔐 INICIAR SESIÓN**.
-   - Juega y pierde: el panel dice **🔐 INICIA SESIÓN PARA SUBIR**.
-   - Regístrate con tu correo (Cognito te manda un código), inicia sesión.
-   - Al volver: *¡Hola, Ana! Subimos tus 66 puntos: quedaste en el puesto 3.*
-   - Arriba ahora dice **👤 ANA · SALIR**. La próxima partida se sube con un toque.
- 
+
+En **Logs Insights**, elige ese grupo y pregunta (Logs Insights lee los campos de ese JSON solo):
+
+```
+fields @timestamp, nombre, puntaje
+| filter evento = "nuevo_record"
+| sort puntaje desc
+| limit 5
+```
+
+### Provocar la alarma
+
+```bash
+./scripts/provocar-alarma.sh $API
+```
+
+El script apunta la función a una tabla que no existe, hace 3 pedidos que fallan y después lo arregla. En unos 5 minutos llega el correo **ALARM: "roxs-runner-errores"**.
+
+> Ojo con el “drift”: si cambias algo a mano en la consola, la receta no se entera. `sam deploy` no lo deshace porque el template no cambió. Regla: los cambios, siempre en `template.yaml`.
+
+### Presupuesto
+
+**Billing › Presupuestos**: aparece `roxs-runner-mensual` (USD 5 al mes, aviso al 80 %). En el sandbox no se crea: ahí la cuenta y sus costos son del laboratorio.
+
 ---
- 
-## Plan A: con tu agente
- 
-Pídele cada parte por separado y revisa el plan antes de decir que sí.
- 
-**Pedido 1 · la web**
- 
-```
-Quiero publicar el juego estático de la carpeta juego/ en mi proyecto de AWS, región <tu región>.
-- Un bucket S3 privado (bloqueo de acceso público activado) con nombre roxs-runner-<mi-nombre>-<números>.
-- Una distribución de CloudFront con Origin Access Control hacia ese bucket, objeto raíz index.html,
-  pago por uso, sin WAF.
-- Etiqueta todo con proyecto=roxs-runner.
-Antes de crear nada, muéstrame el plan y el costo estimado. Espera mi confirmación.
-```
- 
-**Pedido 2 · el login y la API**
- 
-```
-Con mi distribución https://<mi-dominio>.cloudfront.net:
-- Crea un grupo de usuarios de Cognito (plan Essentials) con inicio de sesión por correo,
-  autorregistro y atributo obligatorio name, con dominio de managed login.
-- Un cliente de aplicación público (sin secreto), flujo authorization code con PKCE,
-  ámbitos openid email profile, URL de retorno y de cierre de sesión https://<mi-dominio>.cloudfront.net/
-- Actualiza la Lambda roxs-runner-ranking con el código de lambda/index.mjs.
-- En mi API HTTP, un autorizador JWT de Cognito SOLO en POST /ranking.
-- CORS: origen https://<mi-dominio>.cloudfront.net, métodos GET y POST, encabezados content-type y authorization.
-Antes de crear nada, muéstrame el plan. Espera mi confirmación.
-Al final dame el dominio de Cognito y el ID de cliente.
-```
- 
-Checklist antes de decir “dale”: bucket **privado**, OAC (no un bucket público), sin WAF ni planes pagos, cliente **sin secreto**, autorizador **solo** en POST, CORS con tu dominio (no `*`), etiquetas.
- 
----
- 
-## Errores comunes
- 
-| Síntoma | Causa | Solución |
+
+## Limpieza
+
+| Qué | Cómo | ¿Cobra por hora? |
 | --- | --- | --- |
-| `AccessDenied` al abrir CloudFront | Falta la política del bucket para OAC, o no pusiste `index.html` como objeto raíz | Copia la política que propone CloudFront en el bucket; revisa el objeto raíz |
-| `GET /ranking` da 500 y en los logs: `Identifier 'handler' has already been declared` | Pegaste el código nuevo debajo del anterior: hay dos `handler` | En la pestaña Código: Ctrl+A, borra todo, pega `lambda/index.mjs` una sola vez y **Deploy** |
-| Cambiaste `config.js` y no cambia nada | La caché del kiosco | Invalidación de `/config.js` (o `/*`) |
-| Cognito dice `redirect_mismatch` o **Invalid request** | La URL de retorno no coincide letra por letra, o falta el ámbito `profile` | Paso B3: agrega `https://<dominio>.cloudfront.net/` (con barra) y el ámbito `profile` |
-| El botón de login no aparece | `config.js` sin dominio o sin ID de cliente | Completa los dos y vuelve a subirlo |
-| “No se pudo cargar el ranking” | CORS sin tu dominio, con barra final en el origen, o URL de API mal escrita | Paso C3: origen exacto sin `/`, métodos GET y POST |
-| El login funciona pero “No se pudo subir: Failed to fetch” | CORS sin el encabezado `authorization` | Paso C3: agrega `authorization` en Allow-Headers |
-| “Inicia sesión para subir tu puntaje” estando logueada | Audiencia o emisor del autorizador mal copiados, o el token venció (1 hora) | Revisa emisor y audiencia; cierra sesión y vuelve a entrar |
-| En el ranking aparece la parte de tu correo antes de la @ | Tu cuenta no tiene el atributo `name` | Cognito › tu grupo › **Usuarios** › tu usuario › **Atributos de usuario** › Editar `name`. Cierra sesión, vuelve a entrar y supera tu récord |
- 
+| API y Lambda de las clases 4 y 6, hechas a mano | Bórralas: ahora la API vive en la receta | No, pero ya no las usas |
+| EC2 de la Clase 4 | Terminar instancia | **Sí** |
+| Stack `roxs-runner-backend` | Déjalo para el hackathon. Para borrarlo todo: `sam delete` | No |
+| CloudFront, S3 y Cognito de la Clase 6 | Déjalos | No |
+
+`sam delete` borra **todo** lo que creó la receta, incluida la tabla con el ranking.
+
 ## Costos
- 
+
 | Servicio | Para esta práctica |
 | --- | --- |
-| S3 | Unos pocos MB: centavos, que salen de tus créditos |
-| CloudFront (pago por uso) | 1 TB de transferencia al mes siempre gratis |
-| Cognito Essentials | 10.000 usuarios activos al mes sin costo |
-| API Gateway + Lambda | Lambda dentro del millón gratis; API HTTP ≈ $1 por millón de solicitudes |
- 
-**No hay nada que cobre por hora.** Puedes dejarlo funcionando para la Clase 8. Si quieres borrar todo: distribución de CloudFront (primero *Deshabilitar*), bucket (vaciar y eliminar), grupo de usuarios, autorizador.
- 
-## Probarlo en tu computadora
- 
-Sin `config.js` completo, `juego/index.html` funciona como siempre (sin ranking). El inicio de sesión necesita `https://` o `localhost`: pruébalo ya publicado en CloudFront.
- 
+| DynamoDB a demanda | 25 GB de almacenamiento siempre gratis; los pedidos del bootcamp cuestan centavos |
+| Lambda | Dentro del millón de solicitudes gratis al mes |
+| API HTTP | ≈ USD 1 por millón de solicitudes |
+| CloudWatch | Logs, métricas básicas y 10 alarmas dentro de la capa gratuita |
+| SNS (correo) | Los primeros 1.000 correos al mes, gratis |
+| AWS Budgets | Gratis: los presupuestos con avisos por correo no tienen costo (solo cobran los que tienen acciones, desde el tercero) |
+
+## Errores comunes
+
+| Síntoma | Causa | Solución |
+| --- | --- | --- |
+| `sam: command not found` | No tienes SAM CLI | Plan A (agente) o instala SAM CLI |
+| `Budget name already exists` | Ya tienes un presupuesto con ese nombre | Cambia `BudgetName` en el template |
+| `roxs-runner-ranking already exists` | Una tabla con ese nombre ya existe en la región | Bórrala o cambia `TableName` |
+| El juego dice “No se pudo cargar el ranking” | `WebOrigin` con barra final o distinto a tu dominio | `https://d123abc.cloudfront.net`, sin barra |
+| 401 con sesión iniciada | `CognitoUserPoolId` o `CognitoClientId` mal copiados | Revísalos y `sam deploy` |
+| No llega el correo de la alarma | No confirmaste la suscripción | Busca el correo de AWS Notifications (y en spam) |
+| `Internal Server Error` al subir | Error en la función | Logs: busca `"nivel":"ERROR"` |
+| Sandbox: `The role defined for the function cannot be assumed by Lambda` | El rol del sandbox no confía en Lambda | Pide al sandbox un rol para Lambda y pásalo en `RolArn` |
+| Sandbox: `AccessDenied` al crear el tema SNS u otro recurso | El sandbox no permite ese servicio | Avísale a tu docente: ese recurso no se puede crear en el sandbox |
+| `Parameter ... failed to satisfy constraint` | Un parámetro quedó vacío o mal escrito | Vuelve a correr `sam deploy --guided` y complétalo |
+| `Stack ... is in ROLLBACK_COMPLETE state` | Quedó un intento fallido con ese nombre | `sam delete --stack-name <nombre> --region <región>` y despliega de nuevo |
+
+## Reto para el hackathon
+
+- Agrega al template el bucket y la distribución de CloudFront de la Clase 6: todo ROXS RUNNER en una sola receta.
+- Un workflow de GitHub Actions que haga `sam deploy` en cada push a `main`.

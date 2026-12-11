@@ -1,4 +1,5 @@
-// ROXS RUNNER · configuración de la Clase 6
+// ROXS RUNNER · configuración de la Clase 8
+// Ojo: la URL de la API es NUEVA (la crea el template de SAM: salida ApiUrl).
 // Completa estos tres datos al final del laboratorio.
 
 // 1. URL de la API del ranking (API Gateway). Ejemplo:
