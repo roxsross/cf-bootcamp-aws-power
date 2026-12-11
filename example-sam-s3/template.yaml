@@ -1,0 +1,35 @@
+AWSTemplateFormatVersion: "2010-09-09"
+# Esta línea la convierte en una receta de AWS SAM. Acá no usamos recursos
+# propios de SAM (eso viene con Lambda): es CloudFormation de siempre.
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  La receta más chica posible: un bucket privado de S3. 1 recurso.
+
+# Resources: lo que quieres que exista. Cada recurso tiene un nombre lógico
+# (acá, MiBucket), un tipo (Type) y sus opciones (Properties).
+Resources:
+  MiBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      # Sin BucketName: CloudFormation inventa un nombre único por nosotros
+      # (los nombres de bucket son únicos en todo AWS).
+      PublicAccessBlockConfiguration:   # privado: nadie lo lee desde internet
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: proyecto
+          Value: roxs-runner
+        # Paso 4 del README: borra el "#" de las dos líneas de abajo y haz sam deploy
+        # - Key: clase
+        #   Value: "8"
+
+# Outputs: lo que la receta te devuelve al terminar
+Outputs:
+  BucketName:
+    Description: El nombre que le puso CloudFormation (!Ref devuelve el nombre)
+    Value: !Ref MiBucket
+  BucketArn:
+    Description: El identificador completo del bucket (!GetAtt pide un atributo)
+    Value: !GetAtt MiBucket.Arn

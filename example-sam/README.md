@@ -1,6 +1,6 @@
 # Ejemplo SAM · Primer acercamiento: una web en S3 + CloudFront
 
-Antes de la receta completa de ROXS RUNNER, una receta chica para entender cómo funciona SAM. Es lo mismo que armaste a mano en la Parte A de la Clase 6, pero escrito en `template.yaml`.
+Antes de la receta completa de ROXS RUNNER, una receta chica para entender cómo funciona SAM. Si recién empiezas, haz primero [`example-sam-s3/`](../example-sam-s3/README.md): solo el bucket. Es lo mismo que armaste a mano en la Parte A de la Clase 6, pero escrito en `template.yaml`.
 
 ```
 Navegador ──HTTPS──► CloudFront ──OAC──► S3 (privado)

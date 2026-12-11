@@ -14,7 +14,8 @@ Después de las clases 4 y 6, ROXS RUNNER se juega con HTTPS desde CloudFront y 
 ## Qué hay en el zip
 
 ```
-example-sam/    primer acercamiento a SAM: una web en S3 + CloudFront (4 recursos)
+example-sam-s3/ el ejemplo más chico de SAM: un bucket de S3 (1 recurso)
+example-sam/    segundo paso: una web en S3 + CloudFront (4 recursos)
 template.yaml   la receta: tabla + función + API con login + logs + alarma + presupuesto
 template-sandbox.yaml   para un sandbox: TODO ROXS RUNNER (Clase 6 + hoy) en una receta, con un rol que ya existe
 lambda/         index.mjs: la API del ranking, ahora con DynamoDB y logs JSON
