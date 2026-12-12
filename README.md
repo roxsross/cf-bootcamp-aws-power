@@ -1,221 +1,250 @@
-# ROXS RUNNER · Clase 8: de prototipo a producción
+# ROXS RUNNER con AWS Amplify (Gen 3)
 
-Después de las clases 4 y 6, ROXS RUNNER se juega con HTTPS desde CloudFront y solo sube puntajes quien inicia sesión. Pero todavía no está listo para producción:
+ROXS RUNNER es un juego arcade con login y un ranking global. En esta rama, toda la app vive en **AWS Amplify Gen 3**: el hosting de la web, la base de datos PostgreSQL, el inicio de sesión y la API de datos. No creas servicios uno por uno: describes la app en archivos del repo y Amplify la arma en cada deploy.
 
-| Problema | Hoy lo resolvemos con |
-| --- | --- |
-| El ranking vive en memoria y se borra (el plot twist de la Clase 4) | **DynamoDB**: una tabla que guarda el mejor puntaje de cada persona |
-| Si la API falla, te enteras cuando alguien se queja | **Logs en JSON + alarma de CloudWatch** que te manda un correo |
-| Todo se armó a mano, con clics: nadie más podría repetirlo | **Infraestructura como código con AWS SAM**: una receta (`template.yaml`) |
-| No sabes cuánto gastas hasta que llega la factura | **Presupuesto de AWS Budgets** con aviso al 80 % |
+> Amplify Gen 3 salió en diciembre de 2026. Se maneja con `aws amplifygen3 ...`, un grupo de comandos de la AWS CLI. Los comandos `npm create amplify` y `npx ampx` son de Amplify Gen 2 y no sirven acá.
 
-![Arquitectura de la Clase 8](diagramas/1-arquitectura.png)
+## Cómo funciona Amplify Gen 3
 
-## Qué hay en el zip
+| Pieza | Qué es | En este repo |
+| --- | --- | --- |
+| **App** | Todo el proyecto: la web y su backend. Se llama por el `name` de `amplify.jsonc` | `roxs-runner` |
+| **Entornos** | Cada app nace con dos: `preview` (para probar) y `production` (la que usa la gente). `aws amplifygen3 deploy` va a `preview` salvo que pongas `--env production` | `preview` y `production` |
+| **Backend** | PostgreSQL 17, login (Better Auth) y una API de datos que Amplify genera sola desde tus tablas. Cada entorno tiene **su propia base y sus propios usuarios** | La tabla `ranking` |
+| **Migraciones** | Archivos SQL en `migrations/`. Cada deploy aplica los nuevos, en orden, antes de publicar la web | `20261211180000_crear_ranking.sql` |
+| **RLS** (seguridad por fila) | Reglas en PostgreSQL que deciden qué filas puede leer o cambiar cada pedido. Reemplazan al código de permisos | Cada persona ve solo su fila |
+| **Clave publicable** | Va dentro del JavaScript del navegador. **No es secreta**: lo que permite lo deciden las reglas RLS | La pasa `vite.config.js` |
+
+Cada pedido a la API corre con un rol:
+
+- **`anon`**: alguien sin sesión. En el juego solo puede pedir el top 10.
+- **`authenticated`**: alguien con sesión. El SDK manda su token solo. Puede subir su puntaje.
+
+## Qué hay en el repo
 
 ```
-example-sam-s3/ el ejemplo más chico de SAM: un bucket de S3 (1 recurso)
-example-sam/    segundo paso: una web en S3 + CloudFront (4 recursos)
-template.yaml   la receta: tabla + función + API con login + logs + alarma + presupuesto
-template-sandbox.yaml   para un sandbox: TODO ROXS RUNNER (Clase 6 + hoy) en una receta, con un rol que ya existe
-lambda/         index.mjs: la API del ranking, ahora con DynamoDB y logs JSON
-juego/          el juego de la Clase 6 (con login); ranking.js avisa si superaste tu récord
-scripts/        probar-api.sh, probar-memoria.sh, provocar-alarma.sh, probar-web.sh
-                credenciales-sandbox.sh, desplegar-sandbox.sh, borrar-sandbox.sh (solo sandbox)
-diagramas/      los 4 diagramas de la clase (PNG y SVG)
+amplify.jsonc        la configuración de la app: cómo se arma la web y qué backend lleva
+migrations/          el SQL de la base: la tabla ranking, sus reglas RLS y dos funciones
+index.html           la página del juego
+src/main.js          arranca el juego, el login y el ranking
+src/backend.js       crea el cliente de Amplify con la URL y la clave publicable
+src/auth.js          el formulario de login: crear cuenta, entrar y salir
+src/ranking.js       pide el top 10 y sube tu puntaje
+src/game.js          el juego
+vite.config.js       pasa AMPLIFY_BACKEND_URL y la clave publicable al navegador
+package.json         Vite y el SDK @aws-amplifygen3/backend-client-js
 ```
+
+### `amplify.jsonc`
+
+```jsonc
+{
+  "name": "roxs-runner",
+  "deploy": { "install": "npm ci", "build": "npm run build", "output_directory": "dist" },
+  "backend": {
+    "auth": { "appName": "ROXS RUNNER", "emailAndPassword": { "enabled": true } }
+  },
+  "env": { "production": {}, "preview": {} }
+}
+```
+
+- `deploy`: Amplify corre estos comandos **en la nube** y publica la carpeta `dist/`. No sube tu `node_modules`.
+- `backend`: con este bloque la app lleva base de datos y login. `appName` es el nombre que ven los usuarios en los correos de la cuenta.
+- Si escribes un bloque `auth`, reemplaza todos los valores por defecto: por eso lleva `"emailAndPassword": { "enabled": true }`.
+
+### La migración
+
+`migrations/20261211180000_crear_ranking.sql` crea:
+
+- La tabla **`ranking`**: una fila por persona (`id` es el usuario), con `nombre`, `puntaje` y `fecha`.
+- Una regla RLS: con sesión, cada persona puede leer **solo su fila**. Nadie puede escribir directo en la tabla.
+- **`top_ranking()`**: devuelve el top 10, solo nombre y puntaje. La puede llamar cualquiera.
+- **`subir_puntaje(p_puntaje, p_nombre)`**: guarda el puntaje solo si es el primero o supera tu récord. Devuelve tu posición, el total y `record` (true o false). Necesita sesión.
+
+El juego llama a esas funciones con el SDK:
+
+```js
+await backend.rpc('top_ranking')
+await backend.rpc('subir_puntaje', { p_puntaje: 512, p_nombre: 'Ana' })
+```
+
+Por debajo son pedidos a `<backend>/rest/rpc/top_ranking` y `<backend>/rest/rpc/subir_puntaje`.
 
 ## Antes de empezar
 
-Necesitas de la Clase 6:
+- **La última AWS CLI v2** (a diciembre de 2026, la 2.43.7), que trae el comando `amplifygen3`. Compruébalo con `aws --version` y `aws amplifygen3 help`. Si responde `Found invalid choice 'amplifygen3'`, [actualiza la AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). El comando recibe arreglos casi todas las semanas: mantenla al día.
+- **Node.js 24 o más nuevo**: `node --version`.
+- **Docker** (o Finch) corriendo, para el paso 1.
+- **Una sesión de AWS con permisos de Amplify**, para los pasos 2 en adelante: `aws login` y después `aws sts get-caller-identity`. La [política de permisos](https://docs.aws.amazon.com/amplify/latest/userguide/security_iam_id-based-policy-examples.html) incluye `amplifygen3:*` y crear roles de IAM: en un sandbox de laboratorio probablemente no la tengas. Compruébalo sin crear nada con `aws amplifygen3 app list`.
+- Una región donde esté Amplify Gen 3, por ejemplo `us-east-1`, `us-east-2` o `us-west-2`.
 
-- El **ID del grupo de usuarios** de Cognito (ej. `us-east-1_AbCdEf123`).
-- El **ID de cliente** de la app de Cognito.
-- Tu **dominio de CloudFront** (ej. `https://d123abc.cloudfront.net`, sin barra final).
-- Un **correo** para las alertas.
-
-Y en tu computadora: AWS CLI con sesión (`aws login`) y **AWS SAM CLI** (`sam --version`). Si no tienes SAM CLI, tu agente puede desplegar la receta por ti (plan A).
-
-> ¿No hiciste la Clase 6? Puedes crear un grupo de usuarios de Cognito ahora siguiendo el README de la Clase 6 (Parte B), o pedírselo a tu agente.
-
----
-
-## Misión 1 · Desplegar la receta (20 min)
-
-![De la receta al stack con AWS SAM](diagramas/2-receta-sam.png)
-
-### Plan A: con tu agente
-
-```
-En la carpeta roxs-runner-clase8 hay un template de AWS SAM (template.yaml).
-Despliégalo en mi proyecto, región <tu región>, con el nombre de stack roxs-runner-backend.
-Parámetros:
-- CognitoUserPoolId: <mi user pool id>
-- CognitoClientId: <mi client id>
-- WebOrigin: https://<mi-dominio>.cloudfront.net
-- AlertEmail: <mi correo>
-Antes de desplegar, muéstrame el conjunto de cambios (change set): qué recursos crea
-y el costo estimado. Espera mi confirmación. Al final dame la salida ApiUrl.
-```
-
-Checklist antes de decir “dale”:
-
-- [ ] El template define **7 recursos**: tabla, API, función, grupo de logs, tema SNS, alarma, presupuesto. SAM agrega solo el rol de la función, la etapa `$default` de la API y los 2 permisos para que la API llame a la función: en el change set vas a ver **11**. Nada de EC2, NAT ni balanceadores.
-- [ ] La tabla es **a demanda** (`PAY_PER_REQUEST`), no con capacidad reservada.
-- [ ] El permiso de la función es **solo sobre su tabla** (`DynamoDBCrudPolicy`).
-- [ ] `POST /ranking` lleva el autorizador `cognito`; `GET /ranking` no.
-- [ ] CORS con tu dominio, no `*`.
-
-### Plan B: con SAM CLI
+## Paso 1 · Probar en tu compu
 
 ```bash
-cd roxs-runner-clase8
-sam validate --lint
-sam build
-sam deploy --guided
-#  Stack Name: roxs-runner-backend
-#  AWS Region: <tu región>
-#  Parameter CognitoUserPoolId / CognitoClientId / WebOrigin / AlertEmail
-#  Confirm changes before deploy: Y        ← para ver el change set
-#  Allow SAM CLI IAM role creation: Y
-#  VerRanking may not have authorization defined, Is this okay? Y  ← GET es pública a propósito
-#  Save arguments to configuration file: Y ← la próxima vez: sam deploy
+npm install
+aws amplifygen3 local run
 ```
 
-Al terminar, SAM muestra la salida **ApiUrl**. La próxima vez alcanza con `sam deploy`.
+`local run` levanta en Docker la base PostgreSQL, el login y la API, aplica las migraciones y arranca el juego. **No usa tu cuenta de AWS** ni crea nada en la nube. En la terminal muestra:
 
-### Si usas un sandbox: todo con un solo comando (us-west-2)
+- La dirección del juego (`Local: http://localhost:…`).
+- La URL del backend y la clave publicable local (`hpk_v1.local`).
+- La consola local, para ver tablas y usuarios.
+- **Mailpit**, donde llegan los correos de la cuenta mientras pruebas.
 
-Un sandbox de laboratorio llega vacío: no tiene el Cognito, el bucket ni el CloudFront de la Clase 6, y no te deja crear roles de IAM. Para eso está `template-sandbox.yaml`, que crea **todo ROXS RUNNER** en una sola receta:
+Pruébalo:
 
-- Lo de la Clase 6: bucket privado, CloudFront con OAC, grupo de usuarios de Cognito, página de login y cliente de la app.
-- Lo de hoy: tabla, API con login, función, logs, tema SNS y alarma.
-- Sin presupuesto (AWS Budgets es de toda la cuenta) y sin roles: la función usa el rol del sandbox (parámetro `RolArn`).
+1. Toca **🔐 INICIAR SESIÓN**, escribe correo, contraseña (8 caracteres o más) y tu nombre, y toca **CREAR CUENTA**.
+2. Juega, pierde y toca **📤 SUBIR**: aparece tu puesto en el top 5.
+3. Juega otra vez con menos puntos: dice *"Tu récord sigue siendo mejor"*.
+4. Cierra sesión, pierde y fíjate que el top 5 se ve igual, pero para subir te pide iniciar sesión.
+
+Cuando termines: `aws amplifygen3 local stop`. Los datos locales quedan guardados para la próxima vez.
+
+## Paso 2 · Desplegar a `preview`
 
 ```bash
-source scripts/credenciales-sandbox.sh          # pega las claves del sandbox: quedan solo en esta terminal
-./scripts/desplegar-sandbox.sh tu@correo.com    # revisa, empaqueta, despliega y sube el juego
+aws amplifygen3 deploy
 ```
 
-El script hace todo en orden:
+El primer deploy crea la app y su backend en tu cuenta. En cada deploy, Amplify hace esto en orden:
 
-1. Comprueba con qué cuenta estás conectado.
-2. `sam validate --lint` y `sam build`, en tu compu.
-3. `sam deploy` sin preguntas: el único parámetro es tu correo. Te muestra el **change set**: revísalo y confirma con `y`.
-4. Lee las salidas del stack, arma `config.js` (tu carpeta `juego/` no se toca) y sube el juego al bucket.
-5. Invalida la caché de CloudFront y te da la URL del juego.
+1. Aplica las migraciones nuevas a la base del entorno.
+2. Arma la web en la nube con `npm ci` y `npm run build`, con la URL y la clave del backend de ese entorno.
+3. Publica la web.
 
-Tarda entre 10 y 15 minutos, casi todo esperando a CloudFront. Al final abre la URL, toca **INICIAR SESIÓN › Registrarse** y juega.
+Al final muestra una línea `Visit:` con la URL de `preview`, por ejemplo `https://preview-xxxx--roxs-runner.amplify.app`.
 
-- La sesión del sandbox dura **1 hora**: despliega al principio.
-- El stack se llama `roxs-runner-sandbox`. Para desinstalar todo: `./scripts/borrar-sandbox.sh`. Te muestra qué va a borrar y pide que escribas `BORRAR`: el stack del juego, el intento viejo `sam-app` si quedó, el bucket donde SAM sube el código y, en tu compu, `.aws-sam/` y `samconfig.toml`. No se puede deshacer: se pierden el ranking y las cuentas de Cognito.
-- Si tu sandbox te da otro rol, cambia el valor por defecto de `RolArn` en `template-sandbox.yaml`. El rol tiene que dejar que Lambda lo use: en **Lambda › Crear función › Usar un rol existente** solo aparecen los que sirven.
+La cuenta que creaste en tu compu **no existe** en `preview`: cada entorno tiene sus propios usuarios. Crea otra.
 
-### Confirma el correo
+## Paso 3 · Publicar en `production`
 
-Te llega un correo de **AWS Notifications**: toca **Confirm subscription**. Sin eso, la alarma no te puede avisar.
-
----
-
-## Misión 2 · Conectar el juego y comprobar que el ranking sobrevive (15 min)
-
-![Qué pasa cuando subes un puntaje](diagramas/3-subir-puntaje.png)
-
-> En el sandbox, `desplegar-sandbox.sh` ya hizo los pasos 1 y 2: empieza en el 3.
-
-1. En `juego/config.js` cambia **solo** `RANKING_API` por la nueva **ApiUrl** (el dominio y el ID de Cognito son los mismos de la Clase 6).
-2. Sube `config.js` al bucket de la Clase 6 e **invalida** `/config.js` en CloudFront.
-3. Abre tu juego, inicia sesión, juega y sube tu puntaje.
-4. Comprueba que se guarda de verdad:
+Cuando `preview` funciona:
 
 ```bash
-API=https://abc123.execute-api.us-east-1.amazonaws.com   # tu ApiUrl
-export AWS_REGION=<tu región>       # los scripts usan la AWS CLI en esta región
-./scripts/probar-api.sh $API        # GET 200, POST sin token 401
-./scripts/probar-memoria.sh $API    # el ranking sigue igual después de reiniciar la función
+aws amplifygen3 deploy --env production
 ```
 
-5. En la consola: **DynamoDB › Tablas › roxs-runner-ranking › Explorar elementos**. Ahí está tu fila: `id`, `nombre`, `puntaje`, `fecha`.
-6. Juega otra vez con menos puntos: el juego dice *“Tu récord sigue siendo mejor”*. Se guarda solo el mejor.
+La URL queda como `https://roxs-runner.amplify.app`. Si otra app ya usa ese nombre, Amplify agrega un sufijo: usa la URL que muestra el deploy.
 
----
-
-## Misión 3 · Ver, alarmar y cuidar el bolsillo (15 min)
-
-![Provocar la alarma y entender el drift](diagramas/4-alarma.png)
-
-### Logs en JSON
-
-**CloudWatch › Grupos de registros › /aws/lambda/roxs-runner-ranking-v2**. Cada línea trae fecha, ID del pedido e `INFO` delante, y después el JSON que escribe la función:
-
-```json
-{"nivel":"INFO","evento":"nuevo_record","usuario":"7f3a…","nombre":"Ana","puntaje":512,"posicion":1,"ms":38}
-```
-
-En **Logs Insights**, elige ese grupo y pregunta (Logs Insights lee los campos de ese JSON solo):
-
-```
-fields @timestamp, nombre, puntaje
-| filter evento = "nuevo_record"
-| sort puntaje desc
-| limit 5
-```
-
-### Provocar la alarma
+## Paso 4 · Mirar por dentro
 
 ```bash
-./scripts/provocar-alarma.sh $API
+aws amplifygen3 app get --app roxs-runner                      # estado de la app y uso del backend
+aws amplifygen3 backend info --env preview                     # URL del backend y clave publicable
+aws amplifygen3 migration list --env preview                   # la migración aparece como applied
+aws amplifygen3 backend user list --env preview                # las cuentas creadas en ese entorno
+aws amplifygen3 db query "select nombre, puntaje from public.ranking order by puntaje desc" --env preview
+aws amplifygen3 db lint --env preview --level error            # busca errores en las reglas RLS
 ```
 
-El script apunta la función a una tabla que no existe, hace 3 pedidos que fallan y después lo arregla. En unos 5 minutos llega el correo **ALARM: "roxs-runner-errores"**.
+- `db query` entra como administrador y ve **todas** las filas. El juego solo ve lo que permiten las reglas RLS.
+- Los comandos `db` necesitan Docker corriendo (usan `psql` dentro de un contenedor).
 
-> Ojo con el “drift”: si cambias algo a mano en la consola, la receta no se entera. `sam deploy` no lo deshace porque el template no cambió. Regla: los cambios, siempre en `template.yaml`.
+También puedes ver todo en la consola: **AWS Amplify** › `roxs-runner` (entornos, deploys, variables, usuarios, métricas y logs).
 
-### Presupuesto
+## Probar la API sin el juego
 
-**Billing › Presupuestos**: aparece `roxs-runner-mensual` (USD 5 al mes, aviso al 80 %). En el sandbox no se crea: ahí la cuenta y sus costos son del laboratorio.
+Con la URL y la clave de `aws amplifygen3 backend info --env preview`:
 
----
+```bash
+API=<BackendUrl>; KEY=<PublishableKey>
 
-## Limpieza
+# Sin sesión: el top 10 funciona
+curl -s -X POST "$API/rest/rpc/top_ranking" -H "apikey: $KEY" -H 'content-type: application/json' -d '{}'
 
-| Qué | Cómo | ¿Cobra por hora? |
-| --- | --- | --- |
-| API y Lambda de las clases 4 y 6, hechas a mano | Bórralas: ahora la API vive en la receta | No, pero ya no las usas |
-| EC2 de la Clase 4 | Terminar instancia | **Sí** |
-| Stack `roxs-runner-backend` | Déjalo para el hackathon. Para borrarlo todo: `sam delete` | No |
-| CloudFront, S3 y Cognito de la Clase 6 | Déjalos | No |
+# Sin sesión: subir puntaje falla (no tiene permiso)
+curl -s -X POST "$API/rest/rpc/subir_puntaje" -H "apikey: $KEY" -H 'content-type: application/json' \
+  -d '{"p_puntaje":512,"p_nombre":"Ana"}'
+```
 
-`sam delete` borra **todo** lo que creó la receta, incluida la tabla con el ranking.
+## Cambiar la base de datos
+
+Una migración que ya se aplicó **no se edita**: el siguiente deploy falla con `checksum_mismatch`. Para cualquier cambio, crea una migración nueva:
+
+```bash
+aws amplifygen3 local migration create --description "agregar columna nivel"
+```
+
+1. Escribe el SQL en el archivo nuevo de `migrations/`. No lo despliegues vacío: un archivo solo con el comentario queda marcado como aplicado.
+2. Pruébalo con `aws amplifygen3 local run`.
+3. Despliégalo a `preview` y, si anda, a `production`.
+
+Cuidados:
+
+- Un deploy aplica `drop table`, `drop column` o `truncate` **sin preguntar**, también en `production`. Antes de algo así, guarda una copia: `aws amplifygen3 db dump --env production --output-file antes.sql`.
+- Volver atrás la web **no** vuelve atrás la base. Para deshacer un cambio de la base, escribe otra migración que lo revierta.
+
+## Volver atrás un deploy
+
+Cada entorno guarda sus últimos 50 deploys exitosos. Volver a uno anterior no reconstruye nada y llega a todos los visitantes en unos 5 a 10 segundos:
+
+```bash
+aws amplifygen3 rollback help                 # cómo volver al deploy anterior
+aws amplifygen3 deployment promote help       # cómo publicar un deploy que elijas
+```
+
+Volver atrás la web **no** vuelve atrás la base de datos: las migraciones que ya se aplicaron quedan.
+
+## Si un deploy falla
+
+```bash
+aws amplifygen3 deployment get --id <deployment-id> --env preview           # qué paso falló y por qué
+aws amplifygen3 logs get --log-type database --deployment-id <deployment-id> --env preview
+```
+
+El `<deployment-id>` lo muestra `aws amplifygen3 deploy`. Si falla una migración, la web sigue mostrando el deploy anterior: arregla el archivo y despliega otra vez.
+
+## Borrar todo
+
+Esto borra la app, los dos entornos, sus bases, sus copias de seguridad y sus usuarios. **No se puede deshacer.**
+
+```bash
+aws amplifygen3 app delete --app roxs-runner --yes
+aws amplifygen3 local destroy        # borra también la base de tu compu
+```
 
 ## Costos
 
-| Servicio | Para esta práctica |
+Amplify Gen 3 se paga por plan, no por servicio ([precios](https://docs.aws.amazon.com/amplify/latest/userguide/pricing.html)). Tu cuenta empieza en el plan **Basic**, que es gratis y alcanza para esta práctica:
+
+| Basic incluye | Límite |
 | --- | --- |
-| DynamoDB a demanda | 25 GB de almacenamiento siempre gratis; los pedidos del bootcamp cuestan centavos |
-| Lambda | Dentro del millón de solicitudes gratis al mes |
-| API HTTP | ≈ USD 1 por millón de solicitudes |
-| CloudWatch | Logs, métricas básicas y 10 alarmas dentro de la capa gratuita |
-| SNS (correo) | Los primeros 1.000 correos al mes, gratis |
-| AWS Budgets | Gratis: los presupuestos con avisos por correo no tienen costo (solo cobran los que tienen acciones, desde el tercero) |
+| Apps | Hasta 25 |
+| Backends | Hasta 2 |
+| Cómputo del backend | 100 horas de capacidad (BCU-hora) al mes por backend |
+| Entornos | Solo `preview` y `production` (los entornos extra son de los planes pagos) |
+| Deploys a la vez | 1 por cuenta: si lanzas otro, espera en la cola |
+| Base de datos | Hasta 1 GB por entorno, 2 GB en total |
+| Web | 1 millón de pedidos y 100 GB de transferencia al mes |
+
+- En Basic no hay cobros extra: si te pasas de un límite, Amplify pausa esa parte en lugar de cobrarte.
+- El backend se duerme tras 5 minutos sin uso y se despierta solo en segundos.
+- En Basic, un backend sin uso por **7 días** se **pausa** y no se despierta solo: `aws amplifygen3 backend resume --app roxs-runner`.
+- Los logs en CloudWatch se cobran aparte, con 5 GB gratis al mes.
 
 ## Errores comunes
 
 | Síntoma | Causa | Solución |
 | --- | --- | --- |
-| `sam: command not found` | No tienes SAM CLI | Plan A (agente) o instala SAM CLI |
-| `Budget name already exists` | Ya tienes un presupuesto con ese nombre | Cambia `BudgetName` en el template |
-| `roxs-runner-ranking already exists` | Una tabla con ese nombre ya existe en la región | Bórrala o cambia `TableName` |
-| El juego dice “No se pudo cargar el ranking” | `WebOrigin` con barra final o distinto a tu dominio | `https://d123abc.cloudfront.net`, sin barra |
-| 401 con sesión iniciada | `CognitoUserPoolId` o `CognitoClientId` mal copiados | Revísalos y `sam deploy` |
-| No llega el correo de la alarma | No confirmaste la suscripción | Busca el correo de AWS Notifications (y en spam) |
-| `Internal Server Error` al subir | Error en la función | Logs: busca `"nivel":"ERROR"` |
-| Sandbox: `The role defined for the function cannot be assumed by Lambda` | El rol del sandbox no confía en Lambda | Pide al sandbox un rol para Lambda y pásalo en `RolArn` |
-| Sandbox: `AccessDenied` al crear el tema SNS u otro recurso | El sandbox no permite ese servicio | Avísale a tu docente: ese recurso no se puede crear en el sandbox |
-| `Parameter ... failed to satisfy constraint` | Un parámetro quedó vacío o mal escrito | Vuelve a correr `sam deploy --guided` y complétalo |
-| `Stack ... is in ROLLBACK_COMPLETE state` | Quedó un intento fallido con ese nombre | `sam delete --stack-name <nombre> --region <región>` y despliega de nuevo |
+| `Found invalid choice 'amplifygen3'` | Tu AWS CLI es vieja | Actualiza la AWS CLI v2 |
+| `container_runtime_not_found` | Docker no está corriendo | Abre Docker y vuelve a correr `local run` |
+| `AccessDenied` al desplegar | Tu sesión no tiene permisos de Amplify | Usa una cuenta con la política de Amplify |
+| No aparece el botón **INICIAR SESIÓN** | La web se armó sin `AMPLIFY_BACKEND_URL`, por ejemplo con `npm run dev` solo | Usa `aws amplifygen3 local run`, o `aws amplifygen3 deploy` |
+| "Ese correo ya tiene cuenta" | Ya te registraste en ese entorno | Toca **ENTRAR** |
+| No llega ningún correo de la cuenta | Usaste un correo de prueba como `@example.com` (Amplify no les manda), o se pasó el límite de 100 correos por día de la cuenta | Usa un correo real. Para el juego no hace falta: la cuenta funciona sin verificar el correo |
+| "Correo o contraseña incorrectos" en `preview` | Creaste la cuenta en tu compu: cada entorno tiene sus usuarios | Crea la cuenta de nuevo en ese entorno |
+| `checksum_mismatch` al desplegar | Editaste una migración ya aplicada | Deshaz el cambio y escríbelo en una migración nueva |
+| `out of order` al desplegar | Una migración nueva quedó con fecha anterior a una aplicada | Renómbrala con una fecha posterior (si ningún entorno la aplicó) |
+| El ranking dejó de cargar después de una semana | El backend se pausó (plan Basic) | `aws amplifygen3 backend resume --app roxs-runner` |
 
-## Reto para el hackathon
+## Más información
 
-- Agrega al template el bucket y la distribución de CloudFront de la Clase 6: todo ROXS RUNNER en una sola receta.
-- Un workflow de GitHub Actions que haga `sam deploy` en cada push a `main`.
+- [Tutorial: app full-stack con Amplify](https://docs.aws.amazon.com/amplify/latest/userguide/getting-started-tutorial-fullstack.html)
+- [Configuración de `amplify.jsonc`](https://docs.aws.amazon.com/amplify/latest/userguide/yml-specification-syntax.html)
+- [Tablas y migraciones](https://docs.aws.amazon.com/amplify/latest/userguide/backend-data.html)
+- [Seguridad por fila (RLS)](https://docs.aws.amazon.com/amplify/latest/userguide/backend-rls.html)
+- [Login con correo y contraseña](https://docs.aws.amazon.com/amplify/latest/userguide/backend-auth-password.html)
+- [SDK del cliente en GitHub](https://github.com/aws-amplifygen3/amplifygen3/blob/main/packages/client-sdk/js/README.md)
+
+La versión de esta app hecha con AWS SAM (S3, CloudFront, Cognito, DynamoDB y Lambda) está en la rama `cf-class-8`.

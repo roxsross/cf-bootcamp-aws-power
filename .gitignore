@@ -1,8 +1,12 @@
-# Íconos oficiales de AWS: solo para regenerar los diagramas (23 MB)
+node_modules/
+dist/
+# Los crea "aws amplifygen3 local run" en tu compu
+amplify.local.json
+.secrets/
+.env
+.env.*
+
+# Restos locales de las ramas con SAM (no se suben)
 logos-aws/
-
-# Lo genera "sam build" en cada compu
 .aws-sam/
-
-# Lo genera "sam deploy --guided" con TUS datos (correo, IDs de Cognito)
 samconfig.toml

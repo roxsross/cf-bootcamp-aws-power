@@ -1,0 +1,26 @@
+// ROXS RUNNER con AWS Amplify (Gen 3): la configuración de la app.
+// Junto con la carpeta migrations/, describe todo lo que Amplify crea en cada deploy.
+// Ojo: "aws amplifygen3 local init" reescribe este archivo y borra los comentarios.
+{
+  "name": "roxs-runner",
+
+  // Cómo se arma la web: Amplify corre esto en la nube en cada deploy
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+
+  // El backend: PostgreSQL + login + API de datos. Las tablas salen de migrations/
+  "backend": {
+    "auth": {
+      "appName": "ROXS RUNNER",
+      "emailAndPassword": { "enabled": true }
+    }
+  },
+
+  "env": {
+    "production": {},
+    "preview": {}
+  }
+}

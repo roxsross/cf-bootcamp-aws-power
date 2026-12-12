@@ -6,11 +6,8 @@
   <meta name="theme-color" content="#090914" />
   <meta name="description" content="ROXS RUNNER: Deploy or Die! Un arcade DevOps de ROXSFEST 2026." />
   <title>ROXS RUNNER · Deploy or Die!</title>
-  <link rel="stylesheet" href="./style.css" />
-  <script src="./game.js" defer></script>
-  <script src="./config.js" defer></script>
-  <script src="./auth.js" defer></script>
-  <script src="./ranking.js" defer></script>
+  <!-- Vite junta acá el juego, el estilo, el login y el ranking (ver src/main.js) -->
+  <script type="module" src="/src/main.js"></script>
 </head>
 <body>
   <main class="page">
@@ -35,7 +32,7 @@
         <div class="overlay" id="overlay">
           <div class="panel" id="panel">
             <div class="panel-tag">★ ROXSFEST 2026 ★</div>
-            <div class="panel-avatar"><img src="./roxsfest.png" alt="Roxs en pixel art" /></div>
+            <div class="panel-avatar"><img src="/roxsfest.png" alt="Roxs en pixel art" /></div>
             <h2 id="panelTitle">READY TO <em>DEPLOY?</em></h2>
             <p id="panelDesc">¡Ayudá a Roxs a llegar a producción sin romper el pipeline!</p>
             <div class="panel-controls" id="panelControls"><span>⌨ ESPACIO / ↑ para saltar</span><span>☝ TOCÁ para saltar</span></div>
